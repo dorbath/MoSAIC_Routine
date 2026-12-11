@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mosaicroutine"
+version = "0.1.0"
+description = "Perform streamlined MoSAIC analysis"
+authors = [{ name="Emanuel Dorbath" }]
+readme = "README.md"
+requires-python = ">=3.10"
+
+dependencies = [
+	"numpy>=2.0.0",
+	"matplotlib>=3.10.0",
+	"scipy",
+	"prettypyplot",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+addopts = "-ra -q"
+testpaths = ["tests"]
+
+[project.optional-dependencies]
+dev = [
+	"pytest>=9.0",
+]
+

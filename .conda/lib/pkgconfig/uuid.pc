@@ -1,0 +1,11 @@
+prefix=/data/evaluation/MoSAIC_routine/.conda
+exec_prefix=/data/evaluation/MoSAIC_routine/.conda
+libdir=/data/evaluation/MoSAIC_routine/.conda/lib
+includedir=/data/evaluation/MoSAIC_routine/.conda/include
+
+Name: uuid
+Description: Universally unique id library
+Version: 2.42.1
+Cflags: -I${includedir}/uuid
+Libs.private:  -lpthread
+Libs: -L${libdir} -luuid

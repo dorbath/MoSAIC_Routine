@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+env/
+.venv
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# pyenv
+.python-version
+
+# Build
+.Python
+build/
+dist/
+*.egg-info/
+*egg
+
+# IDE vscode settings
+.vscode/
+
+# Folders
+pdz2l/
+pdz3/
+covid_ancestral/
+test_folder/
+
+# Files
+
