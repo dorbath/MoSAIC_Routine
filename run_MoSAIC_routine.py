@@ -119,8 +119,6 @@ def main(input_file, output_path, label_file, rmsd_file):
         sigma)
 
     if rmsd_file is not None:
-        #HP35: '/data/evaluation/MoSAIC_routine/hp35/hp35.rmsd_CA_3-33'
-        #PDZ3'/data/evaluation/MoSAIC_routine/pdz3/rmsd_cis_trans_100x1mus_10-108.xvg'
         rmsd = io.load_npArray(rmsd_file)[0, :, 1]
         gf_sigma.options['rmsd'] = rmsd
     lags, probs = gf_sigma.survival_time()
