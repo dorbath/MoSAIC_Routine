@@ -9,7 +9,10 @@ from scipy.optimize import linear_sum_assignment
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
 
-def perform_MoSAIC_clustering(input_features, resolution_parameter=0.5):
+def perform_MoSAIC_clustering(
+        input_features,
+        resolution_parameter=0.5,
+        corr_metric='correlation'):
     """Perform MoSAIC clustering on input features
     
     Parameters
@@ -19,6 +22,9 @@ def perform_MoSAIC_clustering(input_features, resolution_parameter=0.5):
         input features for clustering
     resolution_parameter: float, default=0.5,
         Controls minimal internal correlation of clusters
+    corr_metric: str, default='correlation',
+        Correlation metric to use for MoSAIC clustering
+        ("correlation", "NMI", "GY", "JSD")
     
     Returns
     -------
@@ -29,7 +35,7 @@ def perform_MoSAIC_clustering(input_features, resolution_parameter=0.5):
         sorted clusters from largest to smallest
     """
 
-    sim = mosaic.Similarity(metric='correlation')
+    sim = mosaic.Similarity(metric=corr_metric)
     sim.fit(input_features)
     correlation_matrix = sim.matrix_
     clustering = mosaic.Clustering(
@@ -54,7 +60,7 @@ def savefig(path: str) -> None:
     print(path)
     plt.close()
 
-def plot_sankey_flow(sankey_list, output_path=''):
+def plot_sankey_flow(sankey_list, sankey_labels=None):
     """Plot Sankey/flow diagrams between consecutive MoSAIC iterations.
 
     Shows how cluster assignments change from one MoSAIC run to the next.
@@ -63,25 +69,35 @@ def plot_sankey_flow(sankey_list, output_path=''):
     ----------
     sankey_list : list of np.ndarray
         Each entry contains the clustering of a single MoSAIC run.
-    output_path : str
-        Directory path prefix for saving figures.
     """
+    if sankey_labels is None:
+        sankey_labels = [f'Run {i}' for i in range(len(sankey_list))]
     n_iterations = len(sankey_list)
+    print(sankey_list)
     # --- Combined figure: all consecutive comparisons side by side ---
     fig, axs = plt.subplots(1, n_iterations - 1, figsize=(5, 8))
     if n_iterations - 1 == 1:          # subplots returns single Axes, not array
         axs = [axs]
+
+    panel_tops = []
     for i in range(n_iterations - 1):
         sankey(sankey_list[i], sankey_list[i + 1], aspect=10, ax=axs[i])
-        pplt.text(0.0, 1.0, f'Run {i}', size=18, ha='left', ax=axs[i],
+        panel_tops.append(axs[i].get_ylim()[1])
+
+    # Set y-limits to be the same across all subplots for better comparison
+    ymin, ymax = np.min([ax.get_ylim()[0] for ax in axs]), np.max([ax.get_ylim()[1] for ax in axs])
+    for ax in axs:
+        ax.set_ylim(ymin, ymax)
+
+    # Add labels to each panel
+    panel_frac = lambda y: (y - ymin) / (ymax - ymin)
+    for i in range(n_iterations - 1):
+        pplt.text(-0.1, panel_frac(panel_tops[i]), sankey_labels[i], size=18, ha='left', ax=axs[i],
                   transform=axs[i].transAxes, contour=False)
         if i == n_iterations - 2:
-            pplt.text(1.0, 1.0, f'Run {i+1}', size=18, ha='right', ax=axs[i],
+            pplt.text(1.0, panel_frac(panel_tops[i]), sankey_labels[i + 1], size=18, ha='right', ax=axs[i],
                       transform=axs[i].transAxes, contour=False)
     plt.subplots_adjust(wspace=0.05)
-    savefig(f'{output_path}/Sankey_AllIterations.pdf')
-
-
 
 
 def sankey_scores(cluster_list, noise_label=' ', labels=None):

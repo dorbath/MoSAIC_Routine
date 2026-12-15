@@ -1,10 +1,8 @@
 import numpy as np
-import mosaic as mosaic
+#import mosaic as mosaic
 from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 from mosaicroutine.utils import perform_MoSAIC_clustering
 from collections import Counter
-
-from scipy.ndimage import gaussian_filter as _gaussian_filter
 
 
 class ClusterStability():
@@ -21,8 +19,11 @@ class ClusterStability():
         Input data with features as columns and rows as time steps.
     resolution_parameter: float,
         Resolution parameter for clustering.
-    sigma: float, 
-        Width of Gaussian filter used for filtering.
+    n_iterations: int, default=5,
+        Number of iterations for stability analysis.
+    corr_metric: str, default='correlation',
+        Correlation metric to use for MoSAIC clustering
+        ("correlation", "NMI", "GY", "JSD")
 
     Attributes
     ----------
@@ -35,7 +36,8 @@ class ClusterStability():
     >>  clusterStability = cs.ClusterStability(
                                 input_features,
                                 0.5,
-                                4,
+                                10,
+                                'correlation'
                                 )
     >>  clusterStability.multiple_mosaic_runs(n_iterations=10)
     >>  clusterStability.normalized_mutual_info()
@@ -51,15 +53,13 @@ class ClusterStability():
     def __init__(self,
                  input_features: np.array,
                  resolution_parameter: float,
-                 sigma: float,
+                 n_iterations: int = 5,
+                 corr_metric: str = 'correlation',
                  **kwargs):
+        self.input_features = input_features.reshape(-1, input_features.shape[-1])
         self.resolution_parameter = resolution_parameter
-        self.sigma = sigma
-        self.input_features = _gaussian_filter(
-            input_features,
-            sigma=(0,self.sigma,0),
-            mode='nearest',
-        ).reshape(-1, input_features.shape[-1])
+        self.n_iterations = n_iterations
+        self.corr_metric = corr_metric
 
     def _clusters_to_membership(self, partition):
         if len(partition) < 1:
@@ -117,15 +117,16 @@ class ClusterStability():
     
         return NMI
 
-    def multiple_mosaic_runs(self, n_iterations: int = 5):
+    def multiple_mosaic_runs(self, ):
         """Perform several MoSAIC clusterings and derive the similarity of each clustering."""
-        if n_iterations < 2:
+        if self.n_iterations < 2:
             raise ValueError('At least two MoSAIC clusterings are required!')
-        for i in range(n_iterations):
+        for i in range(self.n_iterations):
             print('Run', i)
             _, clusters_sorted = perform_MoSAIC_clustering(
                 self.input_features,
-                self.resolution_parameter,
+                resolution_parameter=self.resolution_parameter,
+                corr_metric=self.corr_metric
             )
             self.ATTR['partitions'].append(clusters_sorted)
         

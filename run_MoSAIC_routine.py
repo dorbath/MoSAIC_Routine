@@ -9,7 +9,6 @@ __author__ = "Emanuel Dorbath"
 
 import numpy as np
 import mosaicroutine.inout as io
-import mosaicroutine.gaussian_filter as gf
 import mosaicroutine.resolution_parameter as rp
 import mosaicroutine.cluster_stability as cs
 import mosaicroutine.utils as utils
@@ -57,17 +56,25 @@ plt.rcParams.update(rc_fonts)
     'label_file',
     type=click.STRING,
     default=None,
-    help='File that contains labels for each feature/column',
+    help='File that contains labels for each feature/column (optional)',
 )
 @click.option(
-    '--rmsd-file',
-    '-rmsd',
-    'rmsd_file',
-    type=click.STRING,
-    default=None,
-    help='File that contains RMSD values for each frame',
+    '--min-gamma',
+    '-minG',
+    'min_gamma',
+    type=click.FLOAT,
+    default=0.4,
+    help='Minimum resolution parameter to use for scan (default=0.4)',
 )
-def main(input_file, output_path, label_file, rmsd_file):
+@click.option(
+    '--corr_metric',
+    '-metric',
+    'corr_metric',
+    type=click.STRING,
+    default='correlation',
+    help='Correlation metric to use for MoSAIC clustering (default=correlation)',
+)
+def main(input_file, output_path, label_file, min_gamma, corr_metric):
     """This routine helps to find the 'optimal' hyperparameters required for MoSIAC:
         - filter value of features (t_GF, sigma)
         - resolution parameter (gamma)
@@ -80,113 +87,29 @@ def main(input_file, output_path, label_file, rmsd_file):
     ----------
     input_file: Path, to features file(s) with columns as feature and rows as frames.
                 For multiple files, the prefix must match (/path/to/files* is loaded then)
-    output_path: Path, to folder in which resulting figures/files are stored
     label_file: string, file with names of each feature/column (optional)
-    rmsd_file: string, file with time dependent rmsd (optional)
+    min_gamma: float, minimum resolution parameter to use for scan (default=0.4)
+    corr_metric: string, correlation metric to use for MoSAIC clustering (default='correlation')
+    output_path: Path, to folder in which resulting figures/files are stored
     """
-
-    #print('Only every 10th frame is take!!!')
     input_features = io.load_npArray(input_file)[:,::10,:]
     #input_features = io.load_npArray(input_file)
     input_labels = io.load_npArray(label_file, dtype=str)[0] if label_file is not None else None
+
     dt = 0.02  # 20ps time step
-
-    ########################################
-    # Obtain optimal Gaussian filter value #
-    ########################################
-    print('\nOptimal Gaussian filter value')
-
-    """
-    |===========================|
-    |CHOICE OF BEST FILTER VALUE|
-    |===========================|
-    |The optimal choice of t_GF/sigma is the value at which the
-    |survival probability does not change anymore for larger t_GF/sigma values,
-    |i.e. the change of the escape time between different filter values
-    |approaches 0 w/o or only little overshooting.
-    |
-    |Important:
-    |Be aware that if the iterated t_GF/sigma values are not equally space there
-    |might be artifacts in the change of escape time
-    |
-    |Note: t_GF = 2*sigma*dt, where sigma describes the width of the filter.
-    """
-
-    sigma = np.array([0, 5, 10, 15, 20, 25, 30])
-    gf_sigma = gf.GaussianFilter(
+    best_sigma = 4/(2*dt) # t_GF = 4ns => sigma = 10 frames HP35
+    #best_sigma = 8/(2*dt) # t_GF = 8 => sigma = 20 frames PDZ3
+    best_sigma = 20
+    input_features = _gaussian_filter(
         input_features,
-        0.5,
-        sigma)
-
-    if rmsd_file is not None:
-        rmsd = io.load_npArray(rmsd_file)[0, :, 1]
-        gf_sigma.options['rmsd'] = rmsd
-    lags, probs = gf_sigma.survival_time()
-
-    plt.figure()
-    for i, s in enumerate(gf_sigma.sigma):
-        if i == 0:
-            plt.plot(lags * dt, probs[i], lw=0.8, color='black', label='unfiltered')
-        else:
-            plt.plot(lags * dt, probs[i], lw=0.8, label=r'$t_{\text{GF}}=%.1f\,$ns' % (2*s*dt))
-    plt.xlabel('Time lag [ns]')
-    plt.ylabel(r'$W(\epsilon, t)$')
-    plt.grid(True, alpha=0.3)
-    plt.ylim(0, 1.1)
-    plt.xlim(lags[0]*dt, int(lags[-1]/4)*dt)
-    pplt.legend(outside='right')
-    utils.savefig(f'{output_path}/escape_time_zoom.pdf')
-
-    escapeTime_change_sigma = np.diff(probs, axis=0) # change wrt different sigma
-    plt.figure()
-    plt.axhline(0, color='black', ls='--', lw=0.8, alpha=0.7)
-    for i, s in enumerate(gf_sigma.sigma[:-1]):
-        if i == 0:
-            plt.plot(lags * dt, escapeTime_change_sigma[i]-escapeTime_change_sigma[i][-1],
-                     lw=0.8, color='black', label='unfiltered')
-        else:
-            plt.plot(lags * dt, escapeTime_change_sigma[i]-escapeTime_change_sigma[i][-1],
-                     lw=0.8, label=r'$t_{\text{GF}}=%.1f\,$ns' % (2*s*dt))
-    plt.xlabel('Time lag [ns]')
-    plt.ylabel(r'$\Delta W(\epsilon, t)_{\mathrm{filter}}$')
-    plt.grid(True, alpha=0.3)
-    plt.ylim(-0.2, 0.2)
-    plt.xlim(lags[0]*dt, lags[-1]*dt)
-    pplt.legend(outside='right')
-    utils.savefig(f'{output_path}/escape_time_change_sigma.pdf')
-
-    escapeTime_change_lag = np.diff(probs, axis=1) # change wrt lag time
-    plt.figure()
-    plt.axhline(0, color='black', ls='--', lw=0.8, alpha=0.7)
-    for i, s in enumerate(gf_sigma.sigma):
-        if i == 0:
-            plt.plot(lags[:-1] * dt, escapeTime_change_lag[i], lw=0.8, color='black', label='unfiltered')
-        else:
-            plt.plot(lags[:-1] * dt, escapeTime_change_lag[i], lw=0.8, label=r'$t_{\text{GF}}=%.1f\,$ns' % (2*s*dt))
-    plt.xlabel('Time lag [ns]')
-    plt.ylabel(r'$\Delta W(\epsilon, t)_{\mathrm{lag}}$')
-    plt.grid(True, alpha=0.3)
-    plt.ylim(-0.02, 0.02)
-    plt.xlim(lags[0]*dt, lags[-1]*dt)
-    pplt.legend(outside='right')
-    utils.savefig(f'{output_path}/escape_time_change_lag.pdf')
-
-
-    # Number of features that are part of a cluster (>=3 features)
-    # Note: this requires already a good estimation of the resolution parameter
-    #n_clusters = gf_sigma.n_dists_in_cluster()
-    #plt.plot(2*gf_sigma.sigma*dt, n_clusters, lw=0.8, color='black')
-    #plt.xlabel(r'$t_{\text{GF}}$ [ns]')
-    #plt.ylabel(r'\#features')
-    #plt.grid(True, alpha=0.3)
-    #utils.savefig(f'{output_path}/n_features_gaussian_filter.pdf')
-
+        sigma=(0,best_sigma,0),
+        mode='nearest',
+    )
 
     #######################################
     # Obtain optimal resolution parameter #
     #######################################
     print('\nOptimal resolution parameter')
-
     """
     |=========================================|
     |CHOICE OF BEST RESOLUTION PARAMETER VALUE|
@@ -212,14 +135,10 @@ def main(input_file, output_path, label_file, rmsd_file):
     |Finally, we say the optimal estimation of the resolution parameter (gamma) is
     |the median value across the grid values.
     """
-
-    #best_sigma = 4/(2*dt) # t_GF = 4ns => sigma = 10 frames HP35
-    best_sigma = 8/(2*dt) # t_GF = 8 => sigma = 20 frames PDZ3
     resPara = rp.ResolutionParameter(
-        _gaussian_filter(input_features,
-                         sigma= (0, best_sigma, 0),
-                         mode='nearest',
-                        ).reshape(-1, input_features.shape[-1]),
+        input_features.reshape(
+            -1, input_features.shape[-1]
+        ),
     )
     resPara.derive_corr_matrix()
 
@@ -229,67 +148,34 @@ def main(input_file, output_path, label_file, rmsd_file):
     )
     print('simple thresholding:', np.around(threshold, 3))
 
-    thresholds = [.4, .45, .5, .55, .6, .65, .7]
-
+    thresholds = np.around(np.arange(min_gamma, 0.9, 0.05), 2)
     sankey_cluster_list = []
     for t in thresholds:
         print(t)
         _, cluster_list = utils.perform_MoSAIC_clustering(
-            _gaussian_filter(input_features,
-                             sigma=(0, best_sigma, 0),
-                             mode='nearest'
-                            ).reshape(-1, input_features.shape[-1]),
+            input_features.reshape(
+                -1, input_features.shape[-1]
+            ),
             resolution_parameter=t,
+            corr_metric=corr_metric
         )
         cluster_list = cs.ClusterStability._preprocess_sankey_list(
             [cluster_list],
             max_clusters=10
         )
         sankey_cluster_list.append(cluster_list[0])
+    utils.plot_sankey_flow(
+        sankey_cluster_list,
+        sankey_labels=[fr'$\gamma={t}$' for t in thresholds]
+    )
+    utils.savefig(f'{output_path}/Sankey_ClusteringScan.pdf')
     print(utils.sankey_scores(sankey_cluster_list, noise_label=' ',
                               labels=[f'{t}' for t in thresholds]))
-
-
-    #n_features = [3, 5, 7, 10]
-    #bins = [50]
-    #t_arr, n_arr, b_arr = [], [], []
-    #corr_feature = []
-    #for t, n, b in itertools.product(thresholds, n_features, bins):
-    #    t_arr.append(t)
-    #    n_arr.append(n)
-    #    b_arr.append(b)
-    #    corr_feature.append(resPara.highly_correlated_features(corr_threshold=t, n_features=n, bins=b))
-    #    print(f'Threshold {t}, n_features {n}, bins {b}')
-    #corr_feature = np.array(corr_feature)
-    #zmin, zmax = np.nanmin(corr_feature[:-1,:]), np.nanmax(corr_feature[:-1,:])
-
-    #fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True)
-    #_scatter1 = ax1.scatter(t_arr, n_arr, c=corr_feature[:, 0], s=20, cmap='pastel6', vmin=zmin, vmax=zmax)
-    #plt.colorbar(_scatter1, ax=ax1, label=r'$\gamma_{\mathrm{max}}$')
-    #ax1.set_ylabel(r'\# features')
-    #ax1.set_xticks(thresholds)
-    #ax1.set_yticks(n_features)
-    #ax1.set_xlim(min(thresholds)-0.02, max(thresholds)+0.02)
-    #ax1.set_ylim(min(n_features)-1, max(n_features)+1)
-
-    #_scatter2 = ax2.scatter(t_arr, n_arr, c=corr_feature[:, 1], s=20, cmap='pastel6', vmin=zmin, vmax=zmax)
-    #plt.colorbar(_scatter2, ax=ax2, label=r'$\gamma_{\mathrm{median}}$')
-    #ax2.set_xlabel(r'Correlation threshold')
-    #ax2.set_xticks(thresholds)
-    #ax2.set_yticks(n_features)
-    #ax2.set_xlim(min(thresholds)-0.02, max(thresholds)+0.02)
-    #ax2.set_ylim(min(n_features)-1, max(n_features)+1)
-    #utils.savefig(f'{output_path}/optimal_resolution.pdf')
-
-    #print('Highest theshold peak', np.nanmedian(corr_feature[:, 0]))
-    #print('Median threshold value (recommended)', np.nanmedian(corr_feature[:, 1]))
-
 
     ##################################
     # Stability of MoSAIC clustering #
     ##################################
     print('\nStability of MoSAIC clustering')
-
     """
     |==============================|
     |ENSURE STABILITY OF CLUSTERING|
@@ -307,30 +193,30 @@ def main(input_file, output_path, label_file, rmsd_file):
     |we assign remaining features that jump between some clusters to the one
     |they are most often part of, yielding the final 'optimal' clustering.
     """
-
-    # Choose your best tGF and gamma value derived from above
+    # Choose your best sigma and gamma value derived from above
     # or through other means and check its stability
 
-    optimal_tGF = 4 # t_GF = 4ns => sigma = 10 frames HP35
+    optimal_sigma = 10 # HP35
     optimal_gamma = 0.72 # HP35 (in analysis 0.78)
-    #optimal_tGF = 8 # t_GF = 8 => sigma = 20 frames PDZ3
-    #optimal_gamma = 0.45 # PDZ3 (in analysis 0.5)
-    optimal_tGF = 8 # t_GF = 8 => sigma = 20 frames PDZ2L
-    optimal_gamma = 0.5 # PDZ2L (in analysis 0.6)
+    #optimal_sigma = 20 # PDZ3
+    optimal_gamma = 0.45 # PDZ3 (in analysis 0.5)
+    #optimal_sigma = 20 # PDZ2L
+    #optimal_gamma = 0.5 # PDZ2L (in analysis 0.6)
 
-    optimal_sigma = optimal_tGF/(2*dt)
     n_iterations = 10
 
     clusterStability = cs.ClusterStability(
         input_features,
         optimal_gamma,
-        optimal_sigma,
+        n_iterations,
+        corr_metric
     )
-    clusterStability.multiple_mosaic_runs(n_iterations=n_iterations)
+    clusterStability.multiple_mosaic_runs()
     preprocessed_sankey_list = clusterStability._preprocess_sankey_list(
         clusterStability.ATTR['partitions'],
         max_clusters=10)
-    utils.plot_sankey_flow(preprocessed_sankey_list, output_path=output_path)
+    utils.plot_sankey_flow(preprocessed_sankey_list)
+    utils.savefig(f'{output_path}/Sankey_AllIterations.pdf')
     print(utils.sankey_scores(preprocessed_sankey_list, noise_label=' ',
                               labels=[f'Run {i}' for i in range(len(preprocessed_sankey_list))]))
 
@@ -357,10 +243,7 @@ def main(input_file, output_path, label_file, rmsd_file):
 
     final_clusters = cs.ClusterStability._assign_features_to_clusters(clusterStability.ATTR['partitions'])
 
-    mosaic.utils.save_clusters(f'{output_path}/clusters_gamma{optimal_gamma}_tGF{np.around(optimal_sigma,1)}.ndx', final_clusters)
-
-    for fc in final_clusters:
-        print(input_labels[fc])
+    mosaic.utils.save_clusters(f'{output_path}/clusters_gamma{optimal_gamma}.ndx', final_clusters)
 
 
 if __name__ == '__main__':
