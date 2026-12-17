@@ -42,14 +42,9 @@ class ClusterStability():
     >>  clusterStability.multiple_mosaic_runs(n_iterations=10)
     >>  clusterStability.normalized_mutual_info()
     >>  final_clusters = cs.ClusterStability._assign_features_to_clusters(
-                            clusterStability.ATTR['partitions']
+                            clusterStability.partitions
                             )
     """
-    ATTR = {
-        "partitions": [],
-    }
-    
-
     def __init__(self,
                  input_features: np.array,
                  resolution_parameter: float,
@@ -60,6 +55,12 @@ class ClusterStability():
         self.resolution_parameter = resolution_parameter
         self.n_iterations = n_iterations
         self.corr_metric = corr_metric
+        self.partitions = []
+        self.scores = []
+        #self.ATTR = {
+        #    "partitions": [],
+        #    "scores": [],
+        #}
 
     def _clusters_to_membership(self, partition):
         if len(partition) < 1:
@@ -80,12 +81,12 @@ class ClusterStability():
             - Below 0.6 the clustering is deemed not stable and different parameters should be
             considered or the data does simply not allow for a stable clustering."""
 
-        if len(self.ATTR['partitions']) < 2:
+        if len(self.partitions) < 2:
             raise ValueError('At least two MoSAIC clusterings are required!')
 
         membership_partitions = [
             self._clusters_to_membership(partition) 
-            for partition in self.ATTR['partitions']
+            for partition in self.partitions
         ]
         ARI = []
         for i, p_i in enumerate(membership_partitions):
@@ -101,12 +102,12 @@ class ClusterStability():
             - Between 0.8 and 0.9 one should look what is the reason for the instability,
             - Below 0.8 the clustering is deemed not stable and different parameters should be
             considered or the data does simply not allow for a stable clustering."""
-        if len(self.ATTR['partitions']) < 2:
+        if len(self.partitions) < 2:
             raise ValueError('At least two MoSAIC clusterings are required!')
     
         membership_partitions = [
             self._clusters_to_membership(partition)
-            for partition in self.ATTR['partitions']
+            for partition in self.partitions
         ]
     
         NMI = []
@@ -123,14 +124,16 @@ class ClusterStability():
             raise ValueError('At least two MoSAIC clusterings are required!')
         for i in range(self.n_iterations):
             print('Run', i)
-            _, clusters_sorted = perform_MoSAIC_clustering(
+            _, clusters_sorted, score = perform_MoSAIC_clustering(
                 self.input_features,
                 resolution_parameter=self.resolution_parameter,
                 corr_metric=self.corr_metric
             )
-            self.ATTR['partitions'].append(clusters_sorted)
-        
-    def _assign_features_to_clusters(n_evaluations):
+            self.partitions.append(clusters_sorted)
+            self.scores.append(score)
+
+    @staticmethod
+    def assign_features_to_clusters(n_evaluations):
         """Assign each feature to the cluster they are most often part of.
         Note, ensure a good/high stability of the clustering.
 
@@ -174,52 +177,3 @@ class ClusterStability():
         assigned_clustering.sort(key=len, reverse=True)
 
         return np.array(assigned_clustering, dtype=object)
-
-    @staticmethod
-    def _preprocess_sankey_list(cluster_list, max_clusters=10):
-        """Preprocess a list of clusterings for sankey plotting which can be
-        used to visualize the similarity and stability of the clustering.
-
-        Parameters
-        ----------
-        cluster_list : list of arrays/lists
-            Each element is a clustering (array of lists of idx values),
-            e.g. clusterStability.ATTR['partitions'].
-        max_clusters : int
-            Maximum number of clusters to label individually; rest assigned 'Noise'.
-
-        Returns
-        -------
-        final_zipped_list_str : list of np.ndarray
-            One string-array per iteration, aligned by distance idx,
-            containing cluster labels (or 'Noise').
-        """
-        # Sort idxs within each cluster (ascending)
-        #TODO: This fails if only a single cluster exists, [list(...)]
-        sorted_clustering_list = [[sorted(lst) for lst in arr] for arr in cluster_list]
-
-        # Create mask: cluster name (integer) for each distance idx
-        mask_list = []
-        for arr in sorted_clustering_list:
-            mask_list.append([np.full_like(lst, i) for i, lst in enumerate(arr)])
-
-        # Zip: {distance idx: cluster name} for each iteration
-        zipped_list = [
-            dict(zip(np.concatenate(sorted_clustering_list[j]),
-                     np.concatenate(mask_list[j])))
-            for j in range(len(sorted_clustering_list))
-        ]
-
-        # Sort by distance idx so all iterations are aligned
-        sorted_zipped_list = [dict(sorted(zd.items())) for zd in zipped_list]
-
-        # Flatten to arrays
-        final_zipped_list = [np.array(list(zd.values())) for zd in sorted_zipped_list]
-
-        # Convert to strings; clusters beyond max_clusters -> 'Noise'
-        final_zipped_list_str = [
-            np.where(arr < max_clusters, arr.astype(str), ' ')
-            for arr in final_zipped_list
-        ]
-
-        return final_zipped_list_str

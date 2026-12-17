@@ -33,6 +33,8 @@ def perform_MoSAIC_clustering(
         derived correlation matrix (not yet ordered by clusters)
     clusters_sorted: list of lists,
         sorted clusters from largest to smallest
+    score: float,
+        score of the clustering (the higher the better)
     """
 
     sim = mosaic.Similarity(metric=corr_metric)
@@ -48,7 +50,49 @@ def perform_MoSAIC_clustering(
     idxs = np.argsort([len(cluster) for cluster in clustering.clusters_], )[::-1]
     clusters_sorted = clustering.clusters_[idxs]
 
-    return correlation_matrix, clusters_sorted
+    return correlation_matrix, clusters_sorted, clustering.score(correlation_matrix)
+
+def preprocess_sankey_list(cluster_list, max_clusters=10):
+    """Preprocess a list of clusterings for sankey plotting.
+
+    Parameters
+    ----------
+    cluster_list : list of arrays/lists
+        Each element is a clustering (array of lists of idx values),
+        e.g. clusterStability.partitions.
+    max_clusters : int
+        Maximum number of clusters to label individually; clusters beyond
+        this index are merged into the noise bucket ' '.
+
+    Returns
+    -------
+    final_zipped_list_str : list of np.ndarray
+        One string-array per iteration, aligned by distance idx,
+        containing cluster labels (or ' ' for noise).
+    """
+    # Sort idxs within each cluster (ascending)
+    sorted_clustering_list = [[sorted(lst) for lst in arr] for arr in cluster_list]
+
+    # Create mask: cluster name (integer) for each distance idx
+    mask_list = [[np.full_like(lst, i) for i, lst in enumerate(arr)]
+                 for arr in sorted_clustering_list]
+
+    # Zip: {distance idx: cluster name} for each iteration
+    zipped_list = [
+        dict(zip(np.concatenate(sorted_clustering_list[j]),
+                 np.concatenate(mask_list[j])))
+        for j in range(len(sorted_clustering_list))
+    ]
+
+    # Sort by distance idx so all iterations are aligned
+    sorted_zipped_list = [dict(sorted(zd.items())) for zd in zipped_list]
+
+    # Flatten to arrays
+    final_zipped_list = [np.array(list(zd.values())) for zd in sorted_zipped_list]
+
+    # Convert to strings; clusters beyond max_clusters -> ' '
+    return [np.where(arr < max_clusters, arr.astype(str), ' ')
+            for arr in final_zipped_list]
 
 ####################
 ## Plotting utils ##
@@ -73,7 +117,6 @@ def plot_sankey_flow(sankey_list, sankey_labels=None):
     if sankey_labels is None:
         sankey_labels = [f'Run {i}' for i in range(len(sankey_list))]
     n_iterations = len(sankey_list)
-    print(sankey_list)
     # --- Combined figure: all consecutive comparisons side by side ---
     fig, axs = plt.subplots(1, n_iterations - 1, figsize=(5, 8))
     if n_iterations - 1 == 1:          # subplots returns single Axes, not array
@@ -152,3 +195,25 @@ def sankey_scores(cluster_list, noise_label=' ', labels=None):
             'raw_diagonal': np.trace(ct) / total,   # literal diagram diagonal
         })
     return pd.DataFrame(rows)
+
+
+def plot_resolution_scan(thresholds, scores, output_path=None):
+    """Plot the mean MoSAIC score (+/- std) against the resolution parameter.
+
+    Parameters
+    ----------
+    thresholds: np.array,
+        Scanned gamma values.
+    scores: np.array, shape (n_thresholds, n_repeats),
+        MoSAIC score of each repeated clustering.
+    output_path: str, optional,
+        If given, the figure is saved to '<output_path>/ClusteringScan.pdf'.
+    """
+    scores = np.atleast_2d(scores)
+    fig, ax = plt.subplots()
+    ax.errorbar(thresholds, scores.mean(axis=1), yerr=scores.std(axis=1),
+                fmt='o', color='tab:blue', capsize=3)
+    ax.set_xlabel(r'$\gamma$')
+    ax.set_ylabel('MoSAIC score')
+    if output_path is not None:
+        savefig(f'{output_path}/ClusteringScan.pdf')
