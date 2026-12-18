@@ -51,14 +51,6 @@ plt.rcParams.update(rc_fonts)
     help='Path to safe output files',
 )
 @click.option(
-    '--label-file',
-    '-label',
-    'label_file',
-    type=click.STRING,
-    default=None,
-    help='File that contains labels for each feature/column (optional)',
-)
-@click.option(
     '--min-gamma',
     '-minG',
     'min_gamma',
@@ -82,7 +74,7 @@ plt.rcParams.update(rc_fonts)
     default='correlation',
     help='Correlation metric to use for MoSAIC clustering (default=correlation)',
 )
-def main(input_file, output_path, label_file, min_gamma, max_gamma, corr_metric):
+def main(input_file, output_path, min_gamma, max_gamma, corr_metric):
     """This routine helps to find the 'optimal' hyperparameters required for MoSIAC:
         - filter value of features (t_GF, sigma)
         - resolution parameter (gamma)
@@ -95,7 +87,6 @@ def main(input_file, output_path, label_file, min_gamma, max_gamma, corr_metric)
     ----------
     input_file: Path, to features file(s) with columns as feature and rows as frames.
                 For multiple files, the prefix must match (/path/to/files* is loaded then)
-    label_file: string, file with names of each feature/column (optional)
     min_gamma: float, minimum resolution parameter to use for scan (default=0.4)
     max_gamma: float, maximum resolution parameter to use for scan (default=0.9)
     corr_metric: string, correlation metric to use for MoSAIC clustering (default='correlation')
@@ -103,7 +94,6 @@ def main(input_file, output_path, label_file, min_gamma, max_gamma, corr_metric)
     """
     input_features = io.load_npArray(input_file)[:,::5,:]
     #input_features = io.load_npArray(input_file)
-    input_labels = io.load_npArray(label_file, dtype=str)[0] if label_file is not None else None
 
     dt = 0.02  # 20ps time step
     best_sigma = 4/(2*dt) # t_GF = 4ns => sigma = 10 frames HP35
@@ -165,46 +155,6 @@ def main(input_file, output_path, label_file, min_gamma, max_gamma, corr_metric)
         corr_metric=corr_metric,
         output_path=output_path,
     )
-    print(thresholds)
-    print(scores)
-    print(sankey_cluster_list)
-
-    #thresholds = np.around(np.linspace(
-    #                    min_gamma, max_gamma,
-    #                    int((max_gamma - min_gamma) / 0.05)+1
-    #                ), 2)
-    #sankey_cluster_list = []
-    #scores = []
-    #for t in thresholds:
-    #    temp_score = []
-    #    for _ in range(5):
-    #        _, cluster_list, score = utils.perform_MoSAIC_clustering(
-    #            input_features.reshape(
-    #                -1, input_features.shape[-1]
-    #            ),
-    #            resolution_parameter=t,
-    #            corr_metric=corr_metric
-    #        )
-    #        temp_score.append(score)
-    #    scores.append(temp_score)
-    #    cluster_list = cs.ClusterStability._preprocess_sankey_list(
-    #        [cluster_list],
-    #        max_clusters=10
-    #    )
-    #    sankey_cluster_list.append(cluster_list[0])
-    #    print(f'{t}: {np.around(temp_score, 3)}, {np.around(np.mean(temp_score), 3)}, {np.around(np.std(temp_score), 3)}')
-    #    plt.scatter(t, np.mean(temp_score), color='tab:blue', s=50)
-    #plt.xlabel(r'$\gamma$')
-    #plt.ylabel('MoSAIC score')
-    #utils.savefig(f'{output_path}/ClusteringScan.pdf')
-    #
-    #utils.plot_sankey_flow(
-    #    sankey_cluster_list,
-    #    sankey_labels=[fr'$\gamma={t}$' for t in thresholds]
-    #)
-    #utils.savefig(f'{output_path}/Sankey_ClusteringScan.pdf')
-    #print(utils.sankey_scores(sankey_cluster_list, noise_label=' ',
-    #                          labels=[f'{t}' for t in thresholds]))
 
     ##################################
     # Stability of MoSAIC clustering #
@@ -233,11 +183,10 @@ def main(input_file, output_path, label_file, min_gamma, max_gamma, corr_metric)
     optimal_sigma = 10 # HP35
     optimal_gamma = 0.72 # HP35 (in analysis 0.78)
     #optimal_sigma = 20 # PDZ3
-    optimal_gamma = 0.45 # PDZ3 (in analysis 0.5)
+    #optimal_gamma = 0.45 # PDZ3 (in analysis 0.5)
     #optimal_sigma = 20 # PDZ2L
     #optimal_gamma = 0.5 # PDZ2L (in analysis 0.6)
 
-    optimal_gamma = 0.5
     n_iterations = 10
 
     clusterStability = cs.ClusterStability(
